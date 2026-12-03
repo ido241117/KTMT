@@ -199,8 +199,37 @@ def test_capture_removes_opponent_piece(mars_jar: Path) -> None:
     assert board[2:5] == ["rbrr", "....", "...."]
 
 
+# Thế cờ dùng cho các test ăn liên tiếp (số ô chuẩn): Đen 21->17, 22->18,
+# 23->19, 24->20, 25->21; Đỏ 10->14, 11->15, 7->11, 12->16, 3->7. Sau đó Đen
+# ăn 17x10, rồi chọn lựa chọn 1 hai lần (10x3 phong vua, 3x12 vua ăn lùi),
+# cuối cùng nhập 0 để thoát.
+def capture_chain_input() -> str:
+    return (
+        turn(21, 1) + turn(red(10), 1)
+        + turn(22, 1) + turn(red(11), 1)
+        + turn(23, 1) + turn(red(7), 2)
+        + turn(24, 1) + turn(red(12), 1)
+        + turn(25, 1) + turn(red(3), 1)
+        + turn(17, 1) + "1\n1\n0\n"
+    )
 
 
+# Commit này code gì: Phong Tốt Đen khi chạm hàng cuối, cho vua đi/ăn cả
+# tiến lẫn lùi, và bắt buộc tiếp tục nếu vua còn nước ăn.
+# Input: capture_chain_input(). Đen ăn 17x10; danh sách ăn tiếp chỉ có 10x3 (phong vua), rồi chỉ có
+# 3x12 (vua ăn lùi). Nhập 0 sau khi chuỗi ăn kết thúc.
+# Output mong đợi: Báo 3 quân bị ăn, hiện lời nhắc ăn tiếp 2 lần, báo phong
+# vua; vua Đen cuối cùng nằm ở hàng 3, cột cuối.
+# Hàng 3 trên bàn cờ cuối (4 ô tối):
+#   r.rB
+def test_capture_chain_and_promotion(mars_jar: Path) -> None:
+    output = run_mars(capture_chain_input(), mars_jar)
+    assert output.count("Da an quan doi phuong.") == 3
+    assert output.count("Co the an tiep.") == 2
+    assert "Cac nuoc di cua quan o 10:\n  1) 10x3\n" in output
+    assert "Cac nuoc di cua quan o 3:\n  1) 3x12\n" in output
+    assert "Quan tot duoc phong vua." in output
+    assert printed_boards(output)[-1][2] == "r.rB"
 
 
 
@@ -254,6 +283,7 @@ def main() -> int:
         test_turns_alternate,
         test_non_numeric_input_is_rejected,
         test_capture_removes_opponent_piece,
+        test_capture_chain_and_promotion,
     )
     try:
         for test in tests:

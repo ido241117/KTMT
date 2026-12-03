@@ -24,6 +24,7 @@ board:   .space 64
 move_list: .space 8
 prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, 0 de thoat): "
 prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, 0 de thoat): "
+continue_message: .asciiz "Co the an tiep.\n"
 choice_prompt: .asciiz "Chon nuoc di (1-"
 choice_prompt_end: .asciiz "): "
 quit_message: .asciiz "Ket thuc van choi.\n"
@@ -37,7 +38,7 @@ quit_message: .asciiz "Ket thuc van choi.\n"
 #         new_game()
 #         while van chua ket thuc:
 #             display_board()
-#             chon quan -> chon nuoc -> apply_move
+#             chon quan -> chon nuoc -> apply_move -> an tiep neu bat buoc
 #             doi luot
 # ===========================================================================
 main:
@@ -45,10 +46,11 @@ main:
     la    $s0, board
 
     # ---------- BUOC 1: BAT DAU VAN MOI ----------
-    # initialize_board() ; turn = DEN
+    # initialize_board() ; turn = DEN ; chaining = False
 new_game:
     jal   initialize_board
     li    $s4, 1
+    move  $s7, $zero
 
     # ---------- BUOC 2: IN BAN CO VA HOI O XUAT PHAT ----------
 turn_start:
@@ -101,6 +103,12 @@ move_menu:
     beq   $v0, $zero, piece_has_no_moves
     move  $s5, $v0
 
+    # if chaining: print("Co the an tiep.")
+    beq   $s7, $zero, print_move_menu
+    la    $a0, continue_message
+    li    $v0, 4
+    syscall
+print_move_menu:
     # print_move_list(src, count)
     move  $a0, $s1
     move  $a1, $s5
@@ -218,6 +226,7 @@ square_invalid:
 # ###########################################################################
 .data
 capture_message: .asciiz "Da an quan doi phuong.\n"
+promotion_message: .asciiz "Quan tot duoc phong vua.\n"
 
 .text
     # ---------- BUOC 4: AP DUNG NUOC DI ----------
@@ -228,7 +237,7 @@ apply_move:
     addu  $t0, $s0, $s2
     sb    $s3, 0($t0)
     # if is_capture: board[(src + dst) // 2] = 0 ; print("Da an quan doi phuong.")
-    beq   $s6, $zero, finish_turn
+    beq   $s6, $zero, check_promotion
     addu  $t0, $s1, $s2
     srl   $t0, $t0, 1
     addu  $t0, $s0, $t0
@@ -237,10 +246,52 @@ apply_move:
     li    $v0, 4
     syscall
 
+check_promotion:
+    # row = dst // 8
+    srl   $t0, $s2, 3
+    # if piece == 1 and row == 0: piece = 2      (tot Den len hang tren cung)
+    # if piece == -1 and row == 7: piece = -2    (tot Do xuong hang duoi cung)
+    li    $t1, 1
+    beq   $s3, $t1, promote_black
+    li    $t1, -1
+    beq   $s3, $t1, promote_red
+    j     check_next_capture
+promote_black:
+    bne   $t0, $zero, check_next_capture
+    li    $s3, 2
+    j     store_promoted_piece
+promote_red:
+    li    $t1, 7
+    bne   $t0, $t1, check_next_capture
+    li    $s3, -2
+store_promoted_piece:
+    # board[dst] = piece ; print("Quan tot duoc phong vua.")
+    addu  $t0, $s0, $s2
+    sb    $s3, 0($t0)
+    la    $a0, promotion_message
+    li    $v0, 4
+    syscall
+
+    # ---------- BUOC 5: BAT BUOC AN TIEP NEU CON NUOC AN ----------
+check_next_capture:
+    # if not is_capture: ket thuc luot
+    beq   $s6, $zero, finish_turn
+    # chaining = True   (build_move_list chi con tinh nuoc an)
+    li    $s7, 1
+    # if build_move_list(dst, piece) == 0: ket thuc luot
+    move  $a0, $s2
+    move  $a1, $s3
+    jal   build_move_list
+    beq   $v0, $zero, finish_turn
+    # src = dst
+    move  $s1, $s2
+    # quay lai BUOC 3 voi cung quan
+    j     move_menu
 
     # ---------- BUOC 6: DOI LUOT VA KIEM TRA THANG ----------
 finish_turn:
-    # turn = -turn
+    # chaining = False ; turn = -turn
+    move  $s7, $zero
     subu  $s4, $zero, $s4
     j     turn_start
 
@@ -248,7 +299,7 @@ finish_turn:
 # def validate_move(src: int, dst: int, piece: int) -> int:
 #     """Kiem tra quan piece di tu o src den o dst (chi so 0-63).
 #     Tra ve 0 neu khong hop le, 1 neu la nuoc di thuong, 2 neu la nuoc an.
-#     """
+#     Trong chuoi an (chaining) chi chap nhan nuoc an."""
 # ===========================================================================
 validate_move:
     # if board[dst] != 0: return 0
@@ -259,6 +310,11 @@ validate_move:
     srl   $t0, $a0, 3
     srl   $t1, $a1, 3
     subu  $t2, $t1, $t0
+    # if piece la vua (2 / -2): bo qua kiem tra huong
+    li    $t3, 2
+    beq   $a2, $t3, validate_distance
+    li    $t3, -2
+    beq   $a2, $t3, validate_distance
     # if piece == -1 and dr <= 0: return 0     (tot Do chi di xuong)
     bgtz  $a2, validate_black_direction
     blez  $t2, validate_invalid
@@ -294,7 +350,8 @@ validate_distance:
     li    $v0, 2
     jr    $ra
 validate_step:
-    # return 1
+    # if chaining: return 0 ; return 1
+    bne   $s7, $zero, validate_invalid
     li    $v0, 1
     jr    $ra
 validate_invalid:
@@ -429,8 +486,10 @@ choice_out_of_range:
     la    $a2, error_choice_suffix
 report_choice_error:
     jal   print_with_number
-    # chon lai tu o xuat phat (khop req.md)
-    j     source_prompt
+    # if not chaining: chon lai tu o xuat phat (khop req.md)
+    # else: quan dang an phai giu nguyen, chi in lai danh sach nuoc an
+    beq   $s7, $zero, source_prompt
+    j     move_menu
 
 # ===========================================================================
 # def print_with_number(prefix: str, number: int, suffix: str):
