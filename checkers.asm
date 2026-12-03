@@ -37,7 +37,7 @@ quit_message: .asciiz "Ket thuc van choi.\n"
 #     while True:                         # moi vong lap la mot van
 #         new_game()
 #         while van chua ket thuc:
-#             display_board()
+#             display_board(); print_game_status()
 #             chon quan -> chon nuoc -> apply_move -> an tiep neu bat buoc
 #             doi luot; neu ben sap di het nuoc thi ben vua di thang
 # ===========================================================================
@@ -46,16 +46,18 @@ main:
     la    $s0, board
 
     # ---------- BUOC 1: BAT DAU VAN MOI ----------
-    # initialize_board() ; turn = DEN ; chaining = False
+    # initialize_board() ; last_path_len = 0 ; turn = DEN ; chaining = False
 new_game:
     jal   initialize_board
+    sw    $zero, last_path_len
     li    $s4, 1
     move  $s7, $zero
 
     # ---------- BUOC 2: IN BAN CO VA HOI O XUAT PHAT ----------
 turn_start:
-    # display_board()
+    # display_board() ; print_game_status()
     jal   display_board
+    jal   print_game_status
 source_prompt:
     # print(prompt_black if turn == DEN else prompt_red, end="")
     bgtz  $s4, source_prompt_black
@@ -242,6 +244,8 @@ red_wins: .asciiz "Do thang!\n"
 .text
     # ---------- BUOC 4: AP DUNG NUOC DI ----------
 apply_move:
+    # record_move()                 (ghi lai de in "Nuoc vua di")
+    jal   record_move
     # board[src] = 0 ; board[dst] = piece
     addu  $t0, $s0, $s1
     sb    $zero, 0($t0)
@@ -307,8 +311,9 @@ finish_turn:
     # if has_any_move(): sang luot moi (het quan cung la het nuoc di)
     jal   has_any_move
     bne   $v0, $zero, turn_start
-    # display_board() ; print("Doi phuong khong con nuoc di hop le.")
+    # display_board() ; print_game_status() ; print("Doi phuong khong con ...")
     jal   display_board
+    jal   print_game_status
     la    $a0, no_move_message
     li    $v0, 4
     syscall
@@ -482,6 +487,14 @@ any_move_return:
 #   in danh sach nuoc di, dong trang thai duoi ban co
 # ###########################################################################
 .data
+    # last_path = [0] * 16       (cac o da di qua cua nuoc vua di, chi so 0-63)
+    # last_path_len = 0          (0 = chua co nuoc nao trong van)
+    # last_player = 0            (ben vua di: 1 Den, -1 Do)
+    # last_capture = 0           (1 neu nuoc vua di la nuoc an)
+last_path_len: .word 0
+last_player: .word 0
+last_capture: .word 0
+last_path: .space 16
     # input_buffer = [0] * 16    (dong vua nhap tu ban phim)
 input_buffer: .space 16
     # Cac lenh mot chu cai va ket thuc van
@@ -515,6 +528,11 @@ moves_header: .asciiz "Cac nuoc di cua quan o "
 moves_header_end: .asciiz ":\n"
 move_item_indent: .asciiz "  "
 move_item_separator: .asciiz ") "
+    # Cac chuoi dung de in dong trang thai
+status_count_black: .asciiz "So quan: Den "
+status_count_red: .asciiz ", Do "
+status_last_black: .asciiz "Nuoc vua di cua Den: "
+status_last_red: .asciiz "Nuoc vua di cua Do: "
 
 .text
     # ---------- BUOC 7: HET VAN (THANG HOAC HOA) ----------
@@ -954,3 +972,117 @@ print_move_separator:
     addiu $sp, $sp, 16
     jr    $ra
 
+# ===========================================================================
+# def record_move():
+#     """Ghi buoc src -> dst vao last_path. Buoc dau cua luot bat dau duong di
+#     moi; moi buoc an tiep chi noi them o dich."""
+# ===========================================================================
+record_move:
+    # if not chaining:
+    la    $t0, last_path
+    bne   $s7, $zero, record_append
+    #   last_path[0] = src ; last_path_len = 1
+    sb    $s1, 0($t0)
+    li    $t1, 1
+    sw    $t1, last_path_len
+    #   last_player = turn ; last_capture = is_capture
+    sw    $s4, last_player
+    sw    $s6, last_capture
+record_append:
+    # last_path[last_path_len] = dst ; last_path_len += 1
+    lw    $t1, last_path_len
+    addu  $t2, $t0, $t1
+    sb    $s2, 0($t2)
+    addiu $t1, $t1, 1
+    sw    $t1, last_path_len
+    jr    $ra
+
+# ===========================================================================
+# def print_game_status():
+#     """In so quan moi ben va nuoc vua di, vi du
+#          So quan: Den 12, Do 11
+#          Nuoc vua di cua Den: 16x23
+#     So o in theo goc nhin ben dang di, giong so o tren ban co vua in."""
+# ===========================================================================
+print_game_status:
+    # luu $ra, $s1, $s2 len stack
+    addiu $sp, $sp, -12
+    sw    $ra, 8($sp)
+    sw    $s1, 4($sp)
+    sw    $s2, 0($sp)
+    # black = red = 0 ; for i in range(64):
+    move  $s1, $zero
+    move  $s2, $zero
+    move  $t0, $zero
+status_count_loop:
+    #   if board[i] > 0: black += 1 ; elif board[i] < 0: red += 1
+    addu  $t1, $s0, $t0
+    lb    $t1, 0($t1)
+    beq   $t1, $zero, status_count_next
+    bltz  $t1, status_count_is_red
+    addiu $s1, $s1, 1
+    j     status_count_next
+status_count_is_red:
+    addiu $s2, $s2, 1
+status_count_next:
+    addiu $t0, $t0, 1
+    slti  $t1, $t0, 64
+    bne   $t1, $zero, status_count_loop
+    # print("So quan: Den", black, ", Do", red)
+    la    $a0, status_count_black
+    move  $a1, $s1
+    la    $a2, status_count_red
+    jal   print_with_number
+    move  $a0, $s2
+    li    $v0, 1
+    syscall
+    la    $a0, newline
+    li    $v0, 4
+    syscall
+
+    # if last_path_len == 0: return            (chua co nuoc nao)
+    lw    $t0, last_path_len
+    beq   $t0, $zero, status_done
+    # print("Nuoc vua di cua Den: " if last_player == DEN else "... Do: ", end="")
+    lw    $t0, last_player
+    la    $a0, status_last_red
+    bltz  $t0, status_print_player
+    la    $a0, status_last_black
+status_print_player:
+    li    $v0, 4
+    syscall
+    # for j in range(last_path_len):
+    move  $s1, $zero
+status_path_loop:
+    #   if j > 0: print('x' if last_capture else '-', end="")
+    beq   $s1, $zero, status_print_square
+    li    $a0, 45                 # '-'
+    lw    $t0, last_capture
+    beq   $t0, $zero, status_print_separator
+    li    $a0, 120                # 'x'
+status_print_separator:
+    li    $v0, 11
+    syscall
+status_print_square:
+    #   print(index_to_square(last_path[j]), end="")
+    la    $t0, last_path
+    addu  $t0, $t0, $s1
+    lbu   $a0, 0($t0)
+    jal   index_to_square
+    move  $a0, $v0
+    li    $v0, 1
+    syscall
+    addiu $s1, $s1, 1
+    lw    $t0, last_path_len
+    bne   $s1, $t0, status_path_loop
+    # print()
+    la    $a0, newline
+    li    $v0, 4
+    syscall
+status_done:
+    # khoi phuc $ra, $s1, $s2 ; return
+    lw    $s2, 0($sp)
+    lw    $s1, 4($sp)
+    lw    $ra, 8($sp)
+    addiu $sp, $sp, 12
+    jr    $ra
