@@ -76,19 +76,29 @@ test_clear_board:
 
 
 
+RED_HEADER = "Ban co theo goc nhin ben Do:"
+BLACK_HEADER = "Ban co theo goc nhin ben Den:"
 
 
 # Bàn cờ được in dạng lưới, mỗi ô tối có ký hiệu quân và số ô, ví dụ hàng 1:
 #   |      | r  1 |      | r  2 |      | r  3 |      | r  4 |
 # Hàm này trả về các bàn cờ đã in, mỗi bàn là 8 chuỗi, mỗi chuỗi là 4 ô tối
 # của một hàng theo thứ tự in ('.' là ô trống), ví dụ hàng 1 là "rrrr".
-def printed_boards(output: str) -> list[list[str]]:
+# Bàn cờ in trong lượt Đỏ bị xoay 180 độ; mặc định hàm xoay ngược lại để mọi
+# bàn cờ đều theo hướng chuẩn (Đỏ ở trên). Truyền raw=True để giữ nguyên.
+def printed_boards(output: str, raw: bool = False) -> list[list[str]]:
     boards: list[list[str]] = []
     rows: list[str] = []
+    rotated = False
     for line in output.splitlines():
-        if line.startswith("|"):
+        if line.startswith((RED_HEADER, BLACK_HEADER)):
+            assert not rows, f"Board rows are incomplete:\n{output}"
+            rotated = line.startswith(RED_HEADER)
+        elif line.startswith("|"):
             rows.append("".join(re.findall(r"([.rbRB]) +\d+", line)))
             if len(rows) == 8:
+                if rotated and not raw:
+                    rows = [row[::-1] for row in reversed(rows)]
                 boards.append(rows)
                 rows = []
     assert boards and not rows, f"Board rows are incomplete:\n{output}"
@@ -115,10 +125,10 @@ def turn(source: int, choice: int) -> str:
     return f"{source}\n{choice}\n"
 
 
-# Các test bên dưới ghi số ô theo cách đánh số chuẩn (góc nhìn Đen). Chưa
-# xoay bàn cờ nên người chơi Đỏ cũng nhập đúng số ô chuẩn.
+# Các test bên dưới ghi số ô theo cách đánh số chuẩn (góc nhìn Đen). Hàm này
+# đổi số ô chuẩn sang số mà người chơi Đỏ thực sự nhập (33 - n).
 def red(square: int) -> int:
-    return square
+    return 33 - square
 
 
 # Commit này code gì: Kiểm tra ô xuất phát nằm trong 1-32, có quân và quân
@@ -180,7 +190,7 @@ def test_blocked_piece_does_not_soft_lock(mars_jar: Path) -> None:
 # Output mong đợi: Hiện lời nhắc lượt Đỏ sau nước Đen, lời nhắc lượt Đen sau
 # nước Đỏ và thông báo kết thúc ván chơi.
 def test_turns_alternate(mars_jar: Path) -> None:
-    output = run_mars(turn(21, 1) + turn(red(9), 1) + "0\n", mars_jar)
+    output = run_mars(turn(21, 1) + turn(red(9), 2) + "0\n", mars_jar)
     assert "Den luot Do." in output
     assert "Den luot Den." in output
     assert "Ket thuc van choi." in output
@@ -215,7 +225,7 @@ def test_non_numeric_input_is_rejected(mars_jar: Path) -> None:
 # quân Đen xuất hiện ở 10. Hàng 3, 4, 5 sau nước ăn:
 #   rbrr .... ....
 def test_capture_removes_opponent_piece(mars_jar: Path) -> None:
-    output = run_mars(turn(21, 1) + turn(red(10), 1) + turn(17, 1) + "0\n", mars_jar)
+    output = run_mars(turn(21, 1) + turn(red(10), 2) + turn(17, 1) + "0\n", mars_jar)
     assert "  1) 17x10\n  2) 17-13\n" in output
     assert "Da an quan doi phuong." in output
     assert "Den luot Do." in output
@@ -229,9 +239,9 @@ def test_capture_removes_opponent_piece(mars_jar: Path) -> None:
 # cuối cùng nhập 0 để thoát.
 def capture_chain_input() -> str:
     return (
-        turn(21, 1) + turn(red(10), 1)
-        + turn(22, 1) + turn(red(11), 1)
-        + turn(23, 1) + turn(red(7), 2)
+        turn(21, 1) + turn(red(10), 2)
+        + turn(22, 1) + turn(red(11), 2)
+        + turn(23, 1) + turn(red(7), 1)
         + turn(24, 1) + turn(red(12), 1)
         + turn(25, 1) + turn(red(3), 1)
         + turn(17, 1) + "1\n1\n0\n"
@@ -287,8 +297,37 @@ def test_win_when_opponent_is_blocked(mars_jar: Path) -> None:
     assert printed_boards(output)[-1][5:] == ["....", "r...", "bB.."]
 
 
+# Commit này code gì: In bàn cờ theo góc nhìn người đang đi; lượt Đỏ thì xoay
+# bàn cờ 180 độ để quân Đỏ cũng đi từ dưới lên.
+# Input: Đen đi 21->17, sau đó dừng ở lượt Đỏ.
+# Output mong đợi: Bàn cờ lượt Đỏ có tiêu đề góc nhìn Đỏ, hàng trên cùng là
+# hàng quân Đen (hàng 8), hàng dưới cùng là quân Đỏ; hàng 5 của Đen (b...) in
+# ngược thành ...b ở hàng thứ 4 tính từ trên xuống.
+def test_board_rotates_for_red(mars_jar: Path) -> None:
+    output = run_mars(turn(21, 1), mars_jar)
+    assert BLACK_HEADER in output and RED_HEADER in output
+    assert printed_boards(output, raw=True)[-1] == [
+        "bbbb", "bbbb", "bbb.", "...b", "....", "rrrr", "rrrr", "rrrr"
+    ]
 
 
+# Commit này code gì: Đánh số ô theo góc nhìn người đang đi; với Đỏ, ô dưới
+# cùng bên trái cũng là ô 29 (ô n của Đỏ là ô 33 - n theo cách đánh số chuẩn).
+# Input: Đen đi 21->17; Đỏ chọn quân 22 theo cách đánh số của Đỏ (ô chuẩn 11)
+# và đi đến ô 18 của Đỏ (ô chuẩn 15), là lựa chọn thứ 2 sau ô 17.
+# Output mong đợi: Bàn cờ lượt Đỏ in ô 1-4 ở hàng trên cùng và ô 29 ở góc
+# dưới bên trái; danh sách nước đi của Đỏ cũng dùng số ô của Đỏ; sau nước Đỏ,
+# quân Đỏ rời ô chuẩn 11 và đến ô chuẩn 15.
+def test_notation_follows_current_player(mars_jar: Path) -> None:
+    output = run_mars(turn(21, 1) + turn(22, 2) + "0\n", mars_jar)
+    red_lines = [
+        line for line in output.split(RED_HEADER)[1].splitlines() if line.startswith("|")
+    ]
+    assert re.search(r"b  1 .*b  2 .*b  3 .*b  4 ", red_lines[0])
+    assert red_lines[7].startswith("| r 29 |")
+    assert "1) 22-17" in output and "2) 22-18" in output
+    board = printed_boards(output)[-1]
+    assert board[2:4] == ["rr.r", "..r."]
 
 
 
@@ -337,6 +376,8 @@ def main() -> int:
         test_capture_chain_and_promotion,
         test_win_when_opponent_has_no_pieces,
         test_win_when_opponent_is_blocked,
+        test_board_rotates_for_red,
+        test_notation_follows_current_player,
     )
     try:
         for test in tests:

@@ -193,15 +193,20 @@ initialize_store:
 
 # ===========================================================================
 # def square_to_index(n: int) -> int:
-#     """Doi so o 1-32 sang chi so 0-63 trong board.
-#     Moi hang co 4 o toi; hang chan bat dau o cot 1, hang le o cot 0.
+#     """Doi so o 1-32 (theo goc nhin ben dang di) sang chi so 0-63 trong
+#     board. Moi hang co 4 o toi; hang chan bat dau o cot 1, hang le o cot 0.
 #     Tra ve -1 neu n ngoai khoang 1-32."""
 # ===========================================================================
 square_to_index:
     # if not 1 <= n <= 32: return -1
     blt   $a0, 1, square_invalid
     bgt   $a0, 32, square_invalid
+    # if turn == DO: n = 33 - n      (ban co cua Do xoay 180 do)
     move  $t0, $a0
+    bgtz  $s4, square_perspective_ready
+    li    $t0, 33
+    subu  $t0, $t0, $a0
+square_perspective_ready:
     # row = (n - 1) // 4 ; col = (n - 1) % 4 * 2
     addiu $t0, $t0, -1
     srl   $t1, $t0, 2
@@ -488,6 +493,8 @@ error_choice_suffix: .asciiz " khong co trong danh sach.\n"
 period_newline: .asciiz ".\n"
     # Cac chuoi dung de in ban co
 newline: .asciiz "\n"
+header_black: .asciiz "Ban co theo goc nhin ben Den:\n"
+header_red: .asciiz "Ban co theo goc nhin ben Do:\n"
 board_border: .asciiz "+------+------+------+------+------+------+------+------+\n"
 cell_left: .asciiz "| "
 light_cell: .asciiz "     "
@@ -571,12 +578,21 @@ print_with_number:
 
 # ===========================================================================
 # def display_board():
-#     """In ban co dang luoi; moi o toi hien ky hieu quan va so o 1-32."""
+#     """In ban co theo goc nhin ben dang di. Luot Do thi xoay 180 do (o hien
+#     thi thu i lay tu board[63 - i]) va so o in theo cach dem cua Do
+#     (o n chuan in thanh 33 - n), de quan Do cung di tu duoi len."""
 # ===========================================================================
 display_board:
-    # print()
+    # print() ; print(header_black if turn == DEN else header_red)
     la    $a0, newline
     li    $v0, 4
+    syscall
+    bgtz  $s4, display_header_black
+    la    $a0, header_red
+    j     display_header_print
+display_header_black:
+    la    $a0, header_black
+display_header_print:
     syscall
     # print(board_border)
     la    $a0, board_border
@@ -597,9 +613,13 @@ print_column:
     andi  $t2, $t2, 1
     beq   $t2, $zero, print_light
 
-    #     i = r * 8 + c
+    #     i = r * 8 + c ; if turn == DO: i = 63 - i
     sll   $t7, $t0, 3
     addu  $t7, $t7, $t1
+    bgtz  $s4, print_cell_index_ready
+    li    $t2, 63
+    subu  $t7, $t2, $t7
+print_cell_index_ready:
     #     piece = board[i]
     addu  $t2, $s0, $t7
     lb    $t3, 0($t2)
@@ -637,6 +657,11 @@ print_square:
     srl   $t3, $t3, 1
     addu  $t2, $t2, $t3
     addiu $t2, $t2, 1
+    #     if turn == DO: number = 33 - number
+    bgtz  $s4, print_number_ready
+    li    $t3, 33
+    subu  $t2, $t3, $t2
+print_number_ready:
     #     print(f"{number:2} ", end="")     (so 1 chu so them mot dau cach)
     slti  $t3, $t2, 10
     beq   $t3, $zero, print_square_number
@@ -736,8 +761,8 @@ read_invalid:
 
 # ===========================================================================
 # def index_to_square(i: int) -> int:
-#     """Doi chi so 0-63 sang so o 1-32 (nguoc voi square_to_index).
-#     Chi dung $t0, $t1 va $v0."""
+#     """Doi chi so 0-63 sang so o 1-32 theo goc nhin ben dang di (nguoc voi
+#     square_to_index). Chi dung $t0, $t1 va $v0."""
 # ===========================================================================
 index_to_square:
     # n = (i // 8) * 4 + (i % 8) // 2 + 1
@@ -747,6 +772,11 @@ index_to_square:
     srl   $t1, $t1, 1
     addu  $v0, $t0, $t1
     addiu $v0, $v0, 1
+    # if turn == DO: n = 33 - n
+    bgtz  $s4, index_to_square_done
+    li    $t0, 33
+    subu  $v0, $t0, $v0
+index_to_square_done:
     # return n
     jr    $ra
 
