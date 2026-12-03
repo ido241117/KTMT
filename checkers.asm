@@ -22,8 +22,8 @@
 board:   .space 64
     # move_list = [0] * 8        (o dich cac nuoc hop le cua quan dang chon)
 move_list: .space 8
-prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, H de nghi hoa, 0 de thoat): "
-prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, H de nghi hoa, 0 de thoat): "
+prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, H de nghi hoa, M choi lai, 0 de thoat): "
+prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, H de nghi hoa, M choi lai, 0 de thoat): "
 continue_message: .asciiz "Co the an tiep.\n"
 choice_prompt: .asciiz "Chon nuoc di (1-"
 choice_prompt_end: .asciiz "): "
@@ -321,7 +321,8 @@ black_wins_game:
 print_winner:
     li    $v0, 4
     syscall
-    j     game_exit
+    # sang PHAN 3: het van
+    j     game_over
 
 # ===========================================================================
 # def validate_move(src: int, dst: int, piece: int) -> int:
@@ -484,12 +485,14 @@ any_move_return:
     # input_buffer = [0] * 16    (dong vua nhap tu ban phim)
 input_buffer: .space 16
     # Cac lenh mot chu cai va ket thuc van
+restart_message: .asciiz "Bat dau van moi.\n"
+play_again_prompt: .asciiz "Van co da ket thuc. Nhap M de choi van moi, phim khac de thoat: "
 draw_offer_black: .asciiz "Den de nghi hoa. Do co dong y khong? Nhap H de dong y, phim khac de tu choi: "
 draw_offer_red: .asciiz "Do de nghi hoa. Den co dong y khong? Nhap H de dong y, phim khac de tu choi: "
 draw_declined: .asciiz "De nghi hoa bi tu choi. Van co tiep tuc.\n"
 draw_message: .asciiz "Hai ben dong y hoa. Van co hoa!\n"
     # Cac thong bao loi (phan dau + so vua nhap + phan duoi)
-error_square_not_number: .asciiz "Loi: dau vao khong hop le. Hay nhap so o tu 1 den 32 (H de nghi hoa, 0 de thoat).\n"
+error_square_not_number: .asciiz "Loi: dau vao khong hop le. Hay nhap so o tu 1 den 32 (H de nghi hoa, M choi lai, 0 de thoat).\n"
 error_square_prefix: .asciiz "Loi: o "
 error_out_of_range_suffix: .asciiz " nam ngoai khoang 1-32.\n"
 error_empty_suffix: .asciiz " dang trong, khong co quan de di.\n"
@@ -514,14 +517,37 @@ move_item_indent: .asciiz "  "
 move_item_separator: .asciiz ") "
 
 .text
+    # ---------- BUOC 7: HET VAN (THANG HOAC HOA) ----------
+game_over:
+    # print("Van co da ket thuc. Nhap M de choi van moi, ...", end="")
+    la    $a0, play_again_prompt
+    li    $v0, 4
+    syscall
+    # if read_number() la lenh 'M': restart_game() else: game_exit()
+    jal   read_number
+    li    $t0, -2
+    bne   $v0, $t0, game_exit
+    li    $t0, 77                 # 77 = 'M'
+    bne   $v1, $t0, game_exit
+    j     restart_game
 
     # ---------- LENH MOT CHU CAI TAI LOI NHAC O XUAT PHAT ----------
 source_command:
     # if letter == 'H': offer_draw()
     li    $t0, 72                 # 72 = 'H'
     beq   $v1, $t0, offer_draw
+    # elif letter == 'M': restart_game()
+    li    $t0, 77
+    beq   $v1, $t0, restart_game
     # else: bao loi dau vao
     j     invalid_source_input
+
+restart_game:
+    # print("Bat dau van moi.") ; quay lai BUOC 1
+    la    $a0, restart_message
+    li    $v0, 4
+    syscall
+    j     new_game
 
     # ---------- DE NGHI HOA ----------
     # ben kia cung nhap H thi hoa; nhap khac thi ben de nghi di tiep
@@ -541,11 +567,11 @@ offer_draw_print:
     bne   $v0, $t0, draw_rejected
     li    $t0, 72
     bne   $v1, $t0, draw_rejected
-    # print("Hai ben dong y hoa. Van co hoa!") ; thoat
+    # print("Hai ben dong y hoa. Van co hoa!") ; het van
     la    $a0, draw_message
     li    $v0, 4
     syscall
-    j     game_exit
+    j     game_over
 draw_rejected:
     # print("De nghi hoa bi tu choi. Van co tiep tuc.") ; hoi lai o xuat phat
     la    $a0, draw_declined
