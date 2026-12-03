@@ -1,6 +1,16 @@
 # ===========================================================================
 # CO DAM (checkers) bang hop ngu MIPS - chay tren MARS
 #
+# File chia lam 3 phan, moi phan co .data va .text rieng:
+#   PHAN 1 - LUONG CHINH: bat dau van, chon quan, chon nuoc di
+#            (main buoc 1-3, initialize_board, square_to_index)
+#   PHAN 2 - LUAT CO: ap dung nuoc di, an quan, phong vua, an lien tiep,
+#            doi luot, kiem tra thang
+#            (main buoc 4-6, validate_move, build_move_list, has_any_move)
+#   PHAN 3 - GIAO DIEN VA TRUONG HOP DAC BIET: het van, hoa, choi lai,
+#            thong bao loi, in ban co, doc input, in danh sach nuoc di,
+#            dong trang thai
+#
 # Mang board gom 64 byte (8 hang x 8 cot), hang 0 o tren cung:
 #   0 = o trong, 1/-1 = tot Den/Do, 2/-2 = vua Den/Do
 #
