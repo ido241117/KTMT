@@ -50,6 +50,30 @@ def run_mars(
     return output
 
 
+# Chạy chương trình với bàn cờ thử: chèn đoạn mã xóa bàn cờ và đặt quân
+# (chỉ số 0-63 -> giá trị quân) ngay sau khi khởi tạo, trước lượt đầu tiên.
+def run_mars_with_board(pieces: dict[int, int], input_text: str, mars_jar: Path) -> str:
+    source = ASSEMBLY_PATH.read_text(encoding="utf-8")
+    marker = "    li    $s4, 1\n    move  $s7, $zero\n"
+    setup = """\
+    li    $t0, 0
+test_clear_board:
+    addu  $t1, $s0, $t0
+    sb    $zero, 0($t1)
+    addiu $t0, $t0, 1
+    slti  $t2, $t0, 64
+    bne   $t2, $zero, test_clear_board
+"""
+    for index, value in pieces.items():
+        setup += f"    li    $t2, {value}\n    sb    $t2, {index}($s0)\n"
+    assert source.count(marker) == 1
+    fixture_source = source.replace(marker, setup + marker, 1)
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fixture_path = Path(temp_dir) / "checkers_fixture.asm"
+        fixture_path.write_text(fixture_source, encoding="utf-8")
+        return run_mars(input_text, mars_jar, fixture_path)
+
 
 
 
@@ -232,8 +256,35 @@ def test_capture_chain_and_promotion(mars_jar: Path) -> None:
     assert printed_boards(output)[-1][2] == "r.rB"
 
 
+# Commit này code gì: Sau lượt, nếu đối thủ không còn quân (nên cũng không
+# còn nước đi) thì thông báo bên thắng và kết thúc chương trình.
+# Để testcase ngắn gọn, nó tạo bàn cờ thử: xóa hết quân, đặt Đen ở 18 và Đỏ
+# ở 14. Vị trí trước nước ăn:
+#   4 0   r   0   0
+#   5   0   b   0   0
+# Input: Đen chọn 18 và lựa chọn 1 (18x9), ăn quân cuối cùng.
+# Output mong đợi: Ô 14 và 18 trống, quân Đen ở 9; chương trình in
+# "Đen thắng!" và dừng, không hỏi nhập lượt tiếp theo.
+def test_win_when_opponent_has_no_pieces(mars_jar: Path) -> None:
+    output = run_mars_with_board({35: 1, 26: -1}, turn(18, 1), mars_jar)
+    assert "Den thang!" in output
+    assert "Nhap o xuat phat" not in output.split("Da an quan doi phuong.")[-1]
 
 
+# Commit này code gì: Phát hiện thắng khi đối phương còn quân nhưng mọi quân
+# đều bị chặn, không còn nước đi thường hay nước ăn nào.
+# Bàn cờ thử: Tốt Đỏ ở 25, Tốt Đen ở 29, Vua Đen ở 26. Vị trí:
+#   7   r   B   0   0
+#   8 b   0   0   0
+# Input: Vua Đen đi 26->30 (lựa chọn 3 sau 22 và 23). Tốt Đỏ ở 25 chỉ đi
+# xuống được ô 29 và 30, cả hai đã có quân; không ăn được vì phía sau là mép
+# bàn cờ.
+# Output mong đợi: Báo đối phương hết nước đi và in "Đen thắng!".
+def test_win_when_opponent_is_blocked(mars_jar: Path) -> None:
+    output = run_mars_with_board({49: -1, 56: 1, 51: 2}, turn(26, 3), mars_jar)
+    assert "Doi phuong khong con nuoc di hop le." in output
+    assert "Den thang!" in output
+    assert printed_boards(output)[-1][5:] == ["....", "r...", "bB.."]
 
 
 
@@ -284,6 +335,8 @@ def main() -> int:
         test_non_numeric_input_is_rejected,
         test_capture_removes_opponent_piece,
         test_capture_chain_and_promotion,
+        test_win_when_opponent_has_no_pieces,
+        test_win_when_opponent_is_blocked,
     )
     try:
         for test in tests:

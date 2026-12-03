@@ -39,7 +39,7 @@ quit_message: .asciiz "Ket thuc van choi.\n"
 #         while van chua ket thuc:
 #             display_board()
 #             chon quan -> chon nuoc -> apply_move -> an tiep neu bat buoc
-#             doi luot
+#             doi luot; neu ben sap di het nuoc thi ben vua di thang
 # ===========================================================================
 main:
     # board_addr = &board
@@ -227,6 +227,9 @@ square_invalid:
 .data
 capture_message: .asciiz "Da an quan doi phuong.\n"
 promotion_message: .asciiz "Quan tot duoc phong vua.\n"
+no_move_message: .asciiz "Doi phuong khong con nuoc di hop le.\n"
+black_wins: .asciiz "Den thang!\n"
+red_wins: .asciiz "Do thang!\n"
 
 .text
     # ---------- BUOC 4: AP DUNG NUOC DI ----------
@@ -293,7 +296,24 @@ finish_turn:
     # chaining = False ; turn = -turn
     move  $s7, $zero
     subu  $s4, $zero, $s4
-    j     turn_start
+    # if has_any_move(): sang luot moi (het quan cung la het nuoc di)
+    jal   has_any_move
+    bne   $v0, $zero, turn_start
+    # display_board() ; print("Doi phuong khong con nuoc di hop le.")
+    jal   display_board
+    la    $a0, no_move_message
+    li    $v0, 4
+    syscall
+    # print("Den thang!" if turn == DO else "Do thang!")   (ben vua di thang)
+    bltz  $s4, black_wins_game
+    la    $a0, red_wins
+    j     print_winner
+black_wins_game:
+    la    $a0, black_wins
+print_winner:
+    li    $v0, 4
+    syscall
+    j     game_exit
 
 # ===========================================================================
 # def validate_move(src: int, dst: int, piece: int) -> int:
@@ -406,6 +426,45 @@ build_move_next:
     addiu $sp, $sp, 20
     jr    $ra
 
+# ===========================================================================
+# def has_any_move() -> bool:
+#     """Ben dang den luot con it nhat mot nuoc di thuong hoac nuoc an khong?
+#     Tra ve False neu het quan hoac moi quan deu bi chan."""
+# ===========================================================================
+has_any_move:
+    # luu $ra, $s1 len stack
+    addiu $sp, $sp, -8
+    sw    $ra, 4($sp)
+    sw    $s1, 0($sp)
+    # for i in range(64):
+    move  $s1, $zero
+any_move_loop:
+    #   piece = board[i]
+    addu  $t0, $s0, $s1
+    lb    $a1, 0($t0)
+    #   if piece == 0 or khac phe voi turn: continue
+    beq   $a1, $zero, any_move_next
+    slt   $t1, $zero, $a1
+    slt   $t2, $zero, $s4
+    bne   $t1, $t2, any_move_next
+    #   if build_move_list(i, piece) > 0: return True
+    move  $a0, $s1
+    jal   build_move_list
+    beq   $v0, $zero, any_move_next
+    li    $v0, 1
+    j     any_move_return
+any_move_next:
+    addiu $s1, $s1, 1
+    slti  $t0, $s1, 64
+    bne   $t0, $zero, any_move_loop
+    # return False
+    move  $v0, $zero
+any_move_return:
+    # khoi phuc $ra, $s1 ; return
+    lw    $s1, 0($sp)
+    lw    $ra, 4($sp)
+    addiu $sp, $sp, 8
+    jr    $ra
 
 
 # ###########################################################################
