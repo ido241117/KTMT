@@ -180,6 +180,23 @@ def test_non_numeric_input_is_rejected(mars_jar: Path) -> None:
     assert board[5] == ".bbb"
 
 
+# Commit này code gì: Thêm luật nhảy qua một quân đối phương, rồi xóa quân bị
+# ăn khỏi bàn cờ.
+# Input: Đen đi 21->17; Đỏ đi 10->14; Đen ăn 17x10; sau đó nhập 0 để thoát.
+# Bàn cờ ngay trước nước ăn (4 ô tối mỗi hàng, từ hàng 1 đến 8):
+#   rrrr rrrr r.rr .r.. b... .bbb bbbb bbbb
+# Quân Đen ở 17 nhảy qua quân Đỏ ở 14, đáp xuống ô trống 10. Danh sách của
+# quân 17 là 17x10 (ăn, dùng ký hiệu x) rồi 17-13.
+# Output mong đợi: Báo đã ăn quân; quân Đỏ ở 14 và quân Đen ở 17 biến mất,
+# quân Đen xuất hiện ở 10. Hàng 3, 4, 5 sau nước ăn:
+#   rbrr .... ....
+def test_capture_removes_opponent_piece(mars_jar: Path) -> None:
+    output = run_mars(turn(21, 1) + turn(red(10), 1) + turn(17, 1) + "0\n", mars_jar)
+    assert "  1) 17x10\n  2) 17-13\n" in output
+    assert "Da an quan doi phuong." in output
+    assert "Den luot Do." in output
+    board = printed_boards(output)[-1]
+    assert board[2:5] == ["rbrr", "....", "...."]
 
 
 
@@ -236,6 +253,7 @@ def main() -> int:
         test_blocked_piece_does_not_soft_lock,
         test_turns_alternate,
         test_non_numeric_input_is_rejected,
+        test_capture_removes_opponent_piece,
     )
     try:
         for test in tests:

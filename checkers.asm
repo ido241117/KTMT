@@ -127,6 +127,12 @@ move_menu:
     la    $t0, move_list
     addu  $t0, $t0, $v0
     lbu   $s2, -1($t0)
+    # is_capture = abs(dst // 8 - src // 8) // 2    (cach 2 hang la nuoc an)
+    srl   $t0, $s1, 3
+    srl   $t1, $s2, 3
+    subu  $t0, $t1, $t0
+    abs   $t0, $t0
+    srl   $s6, $t0, 1
     # sang PHAN 2: ap dung nuoc di
     j     apply_move
 
@@ -211,6 +217,7 @@ square_invalid:
 # PHAN 2 - LUAT CO: AP DUNG NUOC DI, AN QUAN, PHONG VUA, DOI LUOT, THANG
 # ###########################################################################
 .data
+capture_message: .asciiz "Da an quan doi phuong.\n"
 
 .text
     # ---------- BUOC 4: AP DUNG NUOC DI ----------
@@ -220,6 +227,15 @@ apply_move:
     sb    $zero, 0($t0)
     addu  $t0, $s0, $s2
     sb    $s3, 0($t0)
+    # if is_capture: board[(src + dst) // 2] = 0 ; print("Da an quan doi phuong.")
+    beq   $s6, $zero, finish_turn
+    addu  $t0, $s1, $s2
+    srl   $t0, $t0, 1
+    addu  $t0, $s0, $t0
+    sb    $zero, 0($t0)
+    la    $a0, capture_message
+    li    $v0, 4
+    syscall
 
 
     # ---------- BUOC 6: DOI LUOT VA KIEM TRA THANG ----------
@@ -261,8 +277,22 @@ validate_distance:
     # if abs(dr) == 1: nuoc di thuong
     li    $t3, 1
     beq   $t4, $t3, validate_step
-    # (chua co nuoc an) return 0
-    j     validate_invalid
+    # if abs(dr) != 2: return 0
+    li    $t3, 2
+    bne   $t4, $t3, validate_invalid
+    # mid = board[(src + dst) // 2]
+    addu  $t0, $a0, $a1
+    srl   $t0, $t0, 1
+    addu  $t0, $s0, $t0
+    lb    $t0, 0($t0)
+    # if mid == 0 or cung phe voi piece: return 0
+    beq   $t0, $zero, validate_invalid
+    slt   $t1, $zero, $t0
+    slt   $t3, $zero, $a2
+    beq   $t1, $t3, validate_invalid
+    # return 2
+    li    $v0, 2
+    jr    $ra
 validate_step:
     # return 1
     li    $v0, 1
@@ -649,8 +679,20 @@ print_move_loop:
     move  $a0, $v0
     li    $v0, 1
     syscall
-    #   print('-', end="")
+    #   dst = move_list[k]
+    #   print('x' if abs(dst // 8 - src // 8) == 2 else '-', end="")
+    la    $t0, move_list
+    addu  $t0, $t0, $s3
+    lbu   $t1, 0($t0)
+    srl   $t2, $s1, 3
+    srl   $t3, $t1, 3
+    subu  $t2, $t3, $t2
+    abs   $t2, $t2
     li    $a0, 45                 # '-'
+    li    $t3, 2
+    bne   $t2, $t3, print_move_separator
+    li    $a0, 120                # 'x'
+print_move_separator:
     li    $v0, 11
     syscall
     #   print(index_to_square(dst))
