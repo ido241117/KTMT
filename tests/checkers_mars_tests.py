@@ -386,6 +386,31 @@ def test_play_again_after_game_ends(mars_jar: Path) -> None:
     assert "Ket thuc van choi." in output.split("Nhap M de choi van moi")[-1]
 
 
+# Commit này code gì: Thông báo lỗi nêu rõ nguyên nhân và con số đã nhập.
+# Input lượt Đen: "abc", 33 (ngoài khoảng), 15 (ô trống), 9 (quân Đỏ), 29
+# (quân bị chặn), quân 21 với lựa chọn 7 (ngoài danh sách), quân 21 với "?"
+# (không phải số); cuối cùng đi 21->17. Lượt Đỏ nhập 9 (theo số ô của Đỏ,
+# là ô chuẩn 24 có quân Đen) rồi 0 để thoát.
+# Output mong đợi: Mỗi lỗi có một thông báo riêng; lỗi của Đỏ in đúng số ô
+# Đỏ đã nhập.
+def test_error_messages_explain_reason(mars_jar: Path) -> None:
+    output = run_mars(
+        "abc\n33\n15\n9\n29\n21\n7\n21\n?\n" + turn(21, 1) + "9\n0\n", mars_jar
+    )
+    expected = [
+        "Loi: dau vao khong hop le. Hay nhap so o tu 1 den 32 (H de nghi hoa, M choi lai, 0 de thoat).",
+        "Loi: o 33 nam ngoai khoang 1-32.",
+        "Loi: o 15 dang trong, khong co quan de di.",
+        "Loi: o 9 la quan cua doi phuong. Hay chon quan cua ban.",
+        "Loi: o 29 bi chan, khong co nuoc di hop le. Hay chon quan khac.",
+        "Loi: lua chon 7 khong co trong danh sach.",
+        "Loi: dau vao khong phai so nguyen. Hay nhap so thu tu tu 1 den 1.",
+    ]
+    position = 0
+    for message in expected:
+        position = output.index(message, position) + len(message)
+    red_part = output.split(RED_HEADER)[-1]
+    assert "Loi: o 9 la quan cua doi phuong." in red_part
 
 
 
@@ -430,6 +455,7 @@ def main() -> int:
         test_draw_offer_can_be_declined,
         test_restart_during_game,
         test_play_again_after_game_ends,
+        test_error_messages_explain_reason,
     )
     try:
         for test in tests:
