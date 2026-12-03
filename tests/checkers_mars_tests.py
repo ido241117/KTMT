@@ -330,8 +330,32 @@ def test_notation_follows_current_player(mars_jar: Path) -> None:
     assert board[2:4] == ["rr.r", "..r."]
 
 
+# Commit này code gì: Cho phép đề nghị hòa bằng lệnh H ở lời nhắc ô xuất
+# phát; nếu bên kia cũng nhập H thì ván kết thúc hòa.
+# Input: Đen nhập "h" (chữ thường cũng được), Đỏ nhập "H" để đồng ý.
+# Output mong đợi: Hỏi Đỏ có đồng ý không, báo ván cờ hòa và kết thúc; không
+# in kết quả thắng thua.
+def test_draw_when_both_sides_agree(mars_jar: Path) -> None:
+    output = run_mars("h\nH\n", mars_jar)
+    assert "Den de nghi hoa. Do co dong y khong?" in output
+    assert "Hai ben dong y hoa. Van co hoa!" in output
+    assert "thang!" not in output
+    assert "Nhap o xuat phat" not in output.split("Van co hoa!")[-1]
 
 
+# Commit này code gì: Bên kia từ chối hòa thì ván cờ tiếp tục, bên đề nghị vẫn
+# giữ lượt đi của mình.
+# Input: Đen nhập H, Đỏ nhập 0 (từ chối); Đen đi 21->17; sang lượt Đỏ, Đỏ nhập
+# H và Đen nhập "khong" (từ chối, không phải chữ H); Đỏ nhập 0 để thoát.
+# Output mong đợi: Báo từ chối hai lần, nước 21->17 vẫn được áp dụng, không
+# kết thúc hòa.
+def test_draw_offer_can_be_declined(mars_jar: Path) -> None:
+    output = run_mars("H\n0\n" + turn(21, 1) + "H\nkhong\n0\n", mars_jar)
+    assert "Do de nghi hoa. Den co dong y khong?" in output
+    assert output.count("De nghi hoa bi tu choi. Van co tiep tuc.") == 2
+    assert "Van co hoa!" not in output
+    assert "Ket thuc van choi." in output
+    assert printed_boards(output)[-1][4] == "b..."
 
 
 
@@ -378,6 +402,8 @@ def main() -> int:
         test_win_when_opponent_is_blocked,
         test_board_rotates_for_red,
         test_notation_follows_current_player,
+        test_draw_when_both_sides_agree,
+        test_draw_offer_can_be_declined,
     )
     try:
         for test in tests:

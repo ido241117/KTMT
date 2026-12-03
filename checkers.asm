@@ -22,8 +22,8 @@
 board:   .space 64
     # move_list = [0] * 8        (o dich cac nuoc hop le cua quan dang chon)
 move_list: .space 8
-prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, 0 de thoat): "
-prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, 0 de thoat): "
+prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, H de nghi hoa, 0 de thoat): "
+prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, H de nghi hoa, 0 de thoat): "
 continue_message: .asciiz "Co the an tiep.\n"
 choice_prompt: .asciiz "Chon nuoc di (1-"
 choice_prompt_end: .asciiz "): "
@@ -69,6 +69,9 @@ source_prompt_print:
 
     # n = read_number()
     jal   read_number
+    # if n == LENH: source_command()      (H = hoa, M = choi lai)
+    li    $t0, -2
+    beq   $v0, $t0, source_command
     # if n == SAI_DINH_DANG: bao loi, hoi lai
     bltz  $v0, invalid_source_input
     # if n == 0: thoat
@@ -480,6 +483,11 @@ any_move_return:
 .data
     # input_buffer = [0] * 16    (dong vua nhap tu ban phim)
 input_buffer: .space 16
+    # Cac lenh mot chu cai va ket thuc van
+draw_offer_black: .asciiz "Den de nghi hoa. Do co dong y khong? Nhap H de dong y, phim khac de tu choi: "
+draw_offer_red: .asciiz "Do de nghi hoa. Den co dong y khong? Nhap H de dong y, phim khac de tu choi: "
+draw_declined: .asciiz "De nghi hoa bi tu choi. Van co tiep tuc.\n"
+draw_message: .asciiz "Hai ben dong y hoa. Van co hoa!\n"
     # Cac thong bao loi (phan dau + so vua nhap + phan duoi)
 error_square_not_number: .asciiz "Loi: dau vao khong hop le. Hay nhap so o tu 1 den 32 (H de nghi hoa, 0 de thoat).\n"
 error_square_prefix: .asciiz "Loi: o "
@@ -507,6 +515,43 @@ move_item_separator: .asciiz ") "
 
 .text
 
+    # ---------- LENH MOT CHU CAI TAI LOI NHAC O XUAT PHAT ----------
+source_command:
+    # if letter == 'H': offer_draw()
+    li    $t0, 72                 # 72 = 'H'
+    beq   $v1, $t0, offer_draw
+    # else: bao loi dau vao
+    j     invalid_source_input
+
+    # ---------- DE NGHI HOA ----------
+    # ben kia cung nhap H thi hoa; nhap khac thi ben de nghi di tiep
+offer_draw:
+    # print(draw_offer_black if turn == DEN else draw_offer_red, end="")
+    bgtz  $s4, offer_draw_black
+    la    $a0, draw_offer_red
+    j     offer_draw_print
+offer_draw_black:
+    la    $a0, draw_offer_black
+offer_draw_print:
+    li    $v0, 4
+    syscall
+    # if read_number() khong phai lenh 'H': tu choi
+    jal   read_number
+    li    $t0, -2
+    bne   $v0, $t0, draw_rejected
+    li    $t0, 72
+    bne   $v1, $t0, draw_rejected
+    # print("Hai ben dong y hoa. Van co hoa!") ; thoat
+    la    $a0, draw_message
+    li    $v0, 4
+    syscall
+    j     game_exit
+draw_rejected:
+    # print("De nghi hoa bi tu choi. Van co tiep tuc.") ; hoi lai o xuat phat
+    la    $a0, draw_declined
+    li    $v0, 4
+    syscall
+    j     source_prompt
 
     # ---------- LOI KHI CHON O XUAT PHAT ----------
     # moi loi neu ro nguyen nhan, kem so o nguoi choi vua nhap (typed)
@@ -700,7 +745,8 @@ next_column:
 # def read_number() -> int:
 #     """Doc mot dong bang syscall 8 roi tu doi sang so (syscall 5 lam MARS
 #     dung chuong trinh khi gap chu). Bo qua khoang trang hai dau.
-#     Tra ve: so >= 0 (toi da 3 chu so), -1 neu dong trong / sai dinh dang."""
+#     Tra ve: so >= 0 (toi da 3 chu so), -1 neu dong trong / sai dinh dang,
+#             -2 neu dong chi co mot chu cai (lenh); khi do $v1 = chu viet hoa."""
 # ===========================================================================
 read_number:
     # line = input()                 (toi da 15 ky tu)
@@ -708,17 +754,29 @@ read_number:
     li    $a1, 16
     li    $v0, 8                  # syscall 8 = read string
     syscall
-    # p = 0 ; value = 0 ; digits = 0
+    # p = 0 ; value = 0 ; digits = 0 ; letter = 0
     la    $t0, input_buffer
     move  $v0, $zero
     move  $t1, $zero
+    move  $t6, $zero
 read_skip_leading:
     # while line[p] == ' ': p += 1
     lb    $t2, 0($t0)
     li    $t3, 32
-    bne   $t2, $t3, read_digits
+    bne   $t2, $t3, read_check_letter
     addiu $t0, $t0, 1
     j     read_skip_leading
+read_check_letter:
+    # lower = ord(line[p]) | 0x20     (OR 0x20 doi chu hoa thanh chu thuong)
+    ori   $t3, $t2, 32
+    # if 'a' <= lower <= 'z': letter = lower - 32 ; p += 1 ; kiem tra phan duoi
+    slti  $t4, $t3, 97
+    bne   $t4, $zero, read_digits
+    slti  $t4, $t3, 123
+    beq   $t4, $zero, read_digits
+    addiu $t6, $t3, -32
+    addiu $t0, $t0, 1
+    j     read_trailing
 read_digits:
     # while line[p].isdigit():
     lb    $t2, 0($t0)
@@ -751,9 +809,15 @@ read_skip_trailing:
     addiu $t0, $t0, 1
     j     read_trailing
 read_end:
+    # if letter: return -2, letter
+    bne   $t6, $zero, read_command
     # if digits == 0: return -1      (dong trong)
     beq   $t1, $zero, read_invalid
     # return value
+    jr    $ra
+read_command:
+    li    $v0, -2
+    move  $v1, $t6
     jr    $ra
 read_invalid:
     li    $v0, -1
