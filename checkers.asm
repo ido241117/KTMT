@@ -300,6 +300,9 @@ check_next_capture:
     beq   $v0, $zero, finish_turn
     # src = dst
     move  $s1, $s2
+    # display_board() ; print_game_status()   (cho thay vi tri sau buoc an)
+    jal   display_board
+    jal   print_game_status
     # quay lai BUOC 3 voi cung quan
     j     move_menu
 

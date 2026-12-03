@@ -446,6 +446,20 @@ def test_status_records_capture_chain(mars_jar: Path) -> None:
     assert "So quan: Den 12, Do 9" in last_status
 
 
+# Commit này code gì: Khi ăn liên tiếp, in lại bàn cờ và nước vừa đi sau mỗi
+# bước ăn, trước khi liệt kê nước ăn tiếp.
+# Input: Thế cờ của test ăn liên tiếp; Đen ăn 17x10, 10x3, 3x12.
+# Output mong đợi (số ô chuẩn, 4 ô tối mỗi hàng):
+#   - Sau 17x10: hàng 3, 4 là "rbr." "..rr"; trạng thái "17x10".
+#   - Sau 10x3 (phong vua): hàng 1, 2, 3 là "rrBr" "rr.r" "r.r."; trạng
+#     thái "17x10x3".
+def test_board_reprinted_during_capture_chain(mars_jar: Path) -> None:
+    output = run_mars(capture_chain_input(), mars_jar)
+    after_first, after_second = output.split("Co the an tiep.")[:2]
+    assert printed_boards(after_first)[-1][2:4] == ["rbr.", "..rr"]
+    assert "Nuoc vua di cua Den: 17x10\n" in after_first.split(BLACK_HEADER)[-1]
+    assert printed_boards(after_second)[-1][0:3] == ["rrBr", "rr.r", "r.r."]
+    assert "Nuoc vua di cua Den: 17x10x3\n" in after_second.split(BLACK_HEADER)[-1]
 
 
 def main() -> int:
@@ -487,6 +501,7 @@ def main() -> int:
         test_error_messages_explain_reason,
         test_status_shows_last_move_and_counts,
         test_status_records_capture_chain,
+        test_board_reprinted_during_capture_chain,
     )
     try:
         for test in tests:
