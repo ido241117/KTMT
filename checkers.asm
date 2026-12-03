@@ -20,6 +20,12 @@
 .data
     # board = [0] * 64           (8 hang x 8 cot)
 board:   .space 64
+    # move_list = [0] * 8        (o dich cac nuoc hop le cua quan dang chon)
+move_list: .space 8
+prompt_black: .asciiz "Den luot Den. Nhap o xuat phat (1-32, 0 de thoat): "
+prompt_red: .asciiz "Den luot Do. Nhap o xuat phat (1-32, 0 de thoat): "
+choice_prompt: .asciiz "Chon nuoc di (1-"
+choice_prompt_end: .asciiz "): "
 quit_message: .asciiz "Ket thuc van choi.\n"
 
 .text
@@ -31,6 +37,8 @@ quit_message: .asciiz "Ket thuc van choi.\n"
 #         new_game()
 #         while van chua ket thuc:
 #             display_board()
+#             chon quan -> chon nuoc -> apply_move
+#             doi luot
 # ===========================================================================
 main:
     # board_addr = &board
@@ -46,8 +54,81 @@ new_game:
 turn_start:
     # display_board()
     jal   display_board
-    # (chua co nuoc di) thoat
-    j     game_exit
+source_prompt:
+    # print(prompt_black if turn == DEN else prompt_red, end="")
+    bgtz  $s4, source_prompt_black
+    la    $a0, prompt_red
+    j     source_prompt_print
+source_prompt_black:
+    la    $a0, prompt_black
+source_prompt_print:
+    li    $v0, 4                  # syscall 4 = print string
+    syscall
+
+    # n = read_number()
+    jal   read_number
+    # if n == SAI_DINH_DANG: bao loi, hoi lai
+    bltz  $v0, invalid_source_input
+    # if n == 0: thoat
+    beq   $v0, $zero, game_exit
+
+    # typed = n  (giu lai de in loi) ; src = square_to_index(n)
+    move  $s2, $v0
+    move  $a0, $v0
+    jal   square_to_index
+    # if src == -1: loi "o ngoai khoang 1-32"
+    bltz  $v0, source_out_of_range
+    move  $s1, $v0
+
+    # piece = board[src]
+    addu  $t0, $s0, $s1
+    lb    $s3, 0($t0)
+    # if piece == 0: loi "o dang trong"
+    beq   $s3, $zero, source_empty
+    # if (piece > 0) != (turn > 0): loi "quan cua doi phuong"
+    slt   $t0, $zero, $s3
+    slt   $t1, $zero, $s4
+    bne   $t0, $t1, source_opponent
+
+    # ---------- BUOC 3: LIET KE NUOC DI VA CHO CHON ----------
+    # (trong chuoi an, danh sach chi gom nuoc an tiep)
+move_menu:
+    # count = build_move_list(src, piece)
+    move  $a0, $s1
+    move  $a1, $s3
+    jal   build_move_list
+    # if count == 0: loi "quan bi chan"
+    beq   $v0, $zero, piece_has_no_moves
+    move  $s5, $v0
+
+    # print_move_list(src, count)
+    move  $a0, $s1
+    move  $a1, $s5
+    jal   print_move_list
+    # print("Chon nuoc di (1-", count, "): ", end="")
+    la    $a0, choice_prompt
+    li    $v0, 4
+    syscall
+    move  $a0, $s5
+    li    $v0, 1                  # syscall 1 = print integer
+    syscall
+    la    $a0, choice_prompt_end
+    li    $v0, 4
+    syscall
+
+    # k = read_number()
+    jal   read_number
+    # if k khong phai so: loi ; if not 1 <= k <= count: loi
+    bltz  $v0, choice_not_number
+    blt   $v0, 1, choice_out_of_range
+    bgt   $v0, $s5, choice_out_of_range
+
+    # dst = move_list[k - 1]
+    la    $t0, move_list
+    addu  $t0, $t0, $v0
+    lbu   $s2, -1($t0)
+    # sang PHAN 2: ap dung nuoc di
+    j     apply_move
 
 game_exit:
     # print("Ket thuc van choi.") ; exit()
@@ -96,7 +177,147 @@ initialize_store:
     # return
     jr    $ra
 
+# ===========================================================================
+# def square_to_index(n: int) -> int:
+#     """Doi so o 1-32 sang chi so 0-63 trong board.
+#     Moi hang co 4 o toi; hang chan bat dau o cot 1, hang le o cot 0.
+#     Tra ve -1 neu n ngoai khoang 1-32."""
+# ===========================================================================
+square_to_index:
+    # if not 1 <= n <= 32: return -1
+    blt   $a0, 1, square_invalid
+    bgt   $a0, 32, square_invalid
+    move  $t0, $a0
+    # row = (n - 1) // 4 ; col = (n - 1) % 4 * 2
+    addiu $t0, $t0, -1
+    srl   $t1, $t0, 2
+    andi  $t2, $t0, 3
+    sll   $t2, $t2, 1
+    # if row % 2 == 0: col += 1
+    andi  $t3, $t1, 1
+    bne   $t3, $zero, square_column_ready
+    addiu $t2, $t2, 1
+square_column_ready:
+    # return row * 8 + col
+    sll   $v0, $t1, 3
+    addu  $v0, $v0, $t2
+    jr    $ra
+square_invalid:
+    li    $v0, -1
+    jr    $ra
 
+
+# ###########################################################################
+# PHAN 2 - LUAT CO: AP DUNG NUOC DI, AN QUAN, PHONG VUA, DOI LUOT, THANG
+# ###########################################################################
+.data
+
+.text
+    # ---------- BUOC 4: AP DUNG NUOC DI ----------
+apply_move:
+    # board[src] = 0 ; board[dst] = piece
+    addu  $t0, $s0, $s1
+    sb    $zero, 0($t0)
+    addu  $t0, $s0, $s2
+    sb    $s3, 0($t0)
+
+
+    # ---------- BUOC 6: DOI LUOT VA KIEM TRA THANG ----------
+finish_turn:
+    # turn = -turn
+    subu  $s4, $zero, $s4
+    j     turn_start
+
+# ===========================================================================
+# def validate_move(src: int, dst: int, piece: int) -> int:
+#     """Kiem tra quan piece di tu o src den o dst (chi so 0-63).
+#     Tra ve 0 neu khong hop le, 1 neu la nuoc di thuong, 2 neu la nuoc an.
+#     """
+# ===========================================================================
+validate_move:
+    # if board[dst] != 0: return 0
+    addu  $t0, $s0, $a1
+    lb    $t0, 0($t0)
+    bne   $t0, $zero, validate_invalid
+    # dr = dst // 8 - src // 8
+    srl   $t0, $a0, 3
+    srl   $t1, $a1, 3
+    subu  $t2, $t1, $t0
+    # if piece == -1 and dr <= 0: return 0     (tot Do chi di xuong)
+    bgtz  $a2, validate_black_direction
+    blez  $t2, validate_invalid
+    j     validate_distance
+validate_black_direction:
+    # if piece == 1 and dr >= 0: return 0      (tot Den chi di len)
+    bgez  $t2, validate_invalid
+validate_distance:
+    # if abs(dr) != abs(dc): return 0          (phai di cheo)
+    abs   $t4, $t2
+    andi  $t0, $a0, 7
+    andi  $t1, $a1, 7
+    subu  $t5, $t1, $t0
+    abs   $t5, $t5
+    bne   $t4, $t5, validate_invalid
+    # if abs(dr) == 1: nuoc di thuong
+    li    $t3, 1
+    beq   $t4, $t3, validate_step
+    # (chua co nuoc an) return 0
+    j     validate_invalid
+validate_step:
+    # return 1
+    li    $v0, 1
+    jr    $ra
+validate_invalid:
+    move  $v0, $zero
+    jr    $ra
+
+# ===========================================================================
+# def build_move_list(src: int, piece: int) -> int:
+#     """Tim moi nuoc hop le cua quan piece o o src, ghi o dich vao move_list.
+#     Thu lan luot o dich 1-32 theo goc nhin ben dang di nen danh sach tu sap
+#     xep theo so o tang dan. Tra ve so nuoc tim duoc."""
+# ===========================================================================
+build_move_list:
+    # luu $ra, $s1, $s2, $s3, $s5 len stack
+    addiu $sp, $sp, -20
+    sw    $ra, 16($sp)
+    sw    $s1, 12($sp)
+    sw    $s2, 8($sp)
+    sw    $s3, 4($sp)
+    sw    $s5, 0($sp)
+    # count = 0 ; for n in range(1, 33):
+    move  $s1, $a0
+    move  $s2, $a1
+    li    $s3, 1
+    move  $s5, $zero
+build_move_loop:
+    #   dst = square_to_index(n)
+    move  $a0, $s3
+    jal   square_to_index
+    #   if validate_move(src, dst, piece) != 0:
+    move  $a0, $s1
+    move  $a1, $v0
+    move  $a2, $s2
+    jal   validate_move
+    beq   $v0, $zero, build_move_next
+    #     move_list[count] = dst ; count += 1
+    la    $t0, move_list
+    addu  $t0, $t0, $s5
+    sb    $a1, 0($t0)
+    addiu $s5, $s5, 1
+build_move_next:
+    addiu $s3, $s3, 1
+    slti  $t0, $s3, 33
+    bne   $t0, $zero, build_move_loop
+    # khoi phuc thanh ghi ; return count
+    move  $v0, $s5
+    lw    $s5, 0($sp)
+    lw    $s3, 4($sp)
+    lw    $s2, 8($sp)
+    lw    $s1, 12($sp)
+    lw    $ra, 16($sp)
+    addiu $sp, $sp, 20
+    jr    $ra
 
 
 
@@ -106,16 +327,99 @@ initialize_store:
 #   in danh sach nuoc di, dong trang thai duoi ban co
 # ###########################################################################
 .data
+    # input_buffer = [0] * 16    (dong vua nhap tu ban phim)
+input_buffer: .space 16
+    # Cac thong bao loi (phan dau + so vua nhap + phan duoi)
+error_square_not_number: .asciiz "Loi: dau vao khong hop le. Hay nhap so o tu 1 den 32 (H de nghi hoa, 0 de thoat).\n"
+error_square_prefix: .asciiz "Loi: o "
+error_out_of_range_suffix: .asciiz " nam ngoai khoang 1-32.\n"
+error_empty_suffix: .asciiz " dang trong, khong co quan de di.\n"
+error_opponent_suffix: .asciiz " la quan cua doi phuong. Hay chon quan cua ban.\n"
+error_blocked_suffix: .asciiz " bi chan, khong co nuoc di hop le. Hay chon quan khac.\n"
+error_choice_not_number: .asciiz "Loi: dau vao khong phai so nguyen. Hay nhap so thu tu tu 1 den "
+error_choice_prefix: .asciiz "Loi: lua chon "
+error_choice_suffix: .asciiz " khong co trong danh sach.\n"
+period_newline: .asciiz ".\n"
     # Cac chuoi dung de in ban co
 newline: .asciiz "\n"
 board_border: .asciiz "+------+------+------+------+------+------+------+------+\n"
 cell_left: .asciiz "| "
 light_cell: .asciiz "     "
 row_end: .asciiz "|\n"
+    # Cac chuoi dung de in danh sach nuoc di
+moves_header: .asciiz "Cac nuoc di cua quan o "
+moves_header_end: .asciiz ":\n"
+move_item_indent: .asciiz "  "
+move_item_separator: .asciiz ") "
 
 .text
 
 
+    # ---------- LOI KHI CHON O XUAT PHAT ----------
+    # moi loi neu ro nguyen nhan, kem so o nguoi choi vua nhap (typed)
+invalid_source_input:
+    # print("Loi: dau vao khong hop le. ...") ; hoi lai
+    la    $a0, error_square_not_number
+    li    $v0, 4
+    syscall
+    j     source_prompt
+source_out_of_range:
+    # suffix = " nam ngoai khoang 1-32."
+    la    $a2, error_out_of_range_suffix
+    j     report_square_error
+source_empty:
+    # suffix = " dang trong, khong co quan de di."
+    la    $a2, error_empty_suffix
+    j     report_square_error
+source_opponent:
+    # suffix = " la quan cua doi phuong. ..."
+    la    $a2, error_opponent_suffix
+    j     report_square_error
+piece_has_no_moves:
+    # suffix = " bi chan, khong co nuoc di hop le. ..."
+    la    $a2, error_blocked_suffix
+report_square_error:
+    # print_with_number("Loi: o ", typed, suffix) ; hoi lai o xuat phat
+    la    $a0, error_square_prefix
+    move  $a1, $s2
+    jal   print_with_number
+    j     source_prompt
+
+    # ---------- LOI KHI CHON NUOC DI ----------
+choice_not_number:
+    # print_with_number("Loi: ... tu 1 den ", count, ".")
+    la    $a0, error_choice_not_number
+    move  $a1, $s5
+    la    $a2, period_newline
+    j     report_choice_error
+choice_out_of_range:
+    # print_with_number("Loi: lua chon ", k, " khong co trong danh sach.")
+    la    $a0, error_choice_prefix
+    move  $a1, $v0
+    la    $a2, error_choice_suffix
+report_choice_error:
+    jal   print_with_number
+    # chon lai tu o xuat phat (khop req.md)
+    j     source_prompt
+
+# ===========================================================================
+# def print_with_number(prefix: str, number: int, suffix: str):
+#     """print(prefix, number, suffix, sep="", end="") - dung ghep thong bao
+#     loi co kem con so nguoi choi vua nhap."""
+# ===========================================================================
+print_with_number:
+    # print(prefix, end="")
+    li    $v0, 4
+    syscall
+    # print(number, end="")
+    move  $a0, $a1
+    li    $v0, 1
+    syscall
+    # print(suffix, end="")
+    move  $a0, $a2
+    li    $v0, 4
+    syscall
+    jr    $ra
 
 # ===========================================================================
 # def display_board():
@@ -219,4 +523,154 @@ next_column:
     # return
     jr    $ra
 
+# ===========================================================================
+# def read_number() -> int:
+#     """Doc mot dong bang syscall 8 roi tu doi sang so (syscall 5 lam MARS
+#     dung chuong trinh khi gap chu). Bo qua khoang trang hai dau.
+#     Tra ve: so >= 0 (toi da 3 chu so), -1 neu dong trong / sai dinh dang."""
+# ===========================================================================
+read_number:
+    # line = input()                 (toi da 15 ky tu)
+    la    $a0, input_buffer
+    li    $a1, 16
+    li    $v0, 8                  # syscall 8 = read string
+    syscall
+    # p = 0 ; value = 0 ; digits = 0
+    la    $t0, input_buffer
+    move  $v0, $zero
+    move  $t1, $zero
+read_skip_leading:
+    # while line[p] == ' ': p += 1
+    lb    $t2, 0($t0)
+    li    $t3, 32
+    bne   $t2, $t3, read_digits
+    addiu $t0, $t0, 1
+    j     read_skip_leading
+read_digits:
+    # while line[p].isdigit():
+    lb    $t2, 0($t0)
+    slti  $t3, $t2, 48
+    bne   $t3, $zero, read_trailing
+    slti  $t3, $t2, 58
+    beq   $t3, $zero, read_trailing
+    #   value = value * 10 + int(line[p]) ; digits += 1
+    li    $t3, 10
+    mul   $v0, $v0, $t3
+    addiu $t2, $t2, -48
+    addu  $v0, $v0, $t2
+    addiu $t1, $t1, 1
+    #   if digits > 3: return -1
+    slti  $t3, $t1, 4
+    beq   $t3, $zero, read_invalid
+    addiu $t0, $t0, 1
+    j     read_digits
+read_trailing:
+    # phan con lai chi duoc la ' ', '\r' roi '\n' hoac het chuoi
+    lb    $t2, 0($t0)
+    beq   $t2, $zero, read_end
+    li    $t3, 10
+    beq   $t2, $t3, read_end
+    li    $t3, 13
+    beq   $t2, $t3, read_skip_trailing
+    li    $t3, 32
+    bne   $t2, $t3, read_invalid
+read_skip_trailing:
+    addiu $t0, $t0, 1
+    j     read_trailing
+read_end:
+    # if digits == 0: return -1      (dong trong)
+    beq   $t1, $zero, read_invalid
+    # return value
+    jr    $ra
+read_invalid:
+    li    $v0, -1
+    jr    $ra
+
+# ===========================================================================
+# def index_to_square(i: int) -> int:
+#     """Doi chi so 0-63 sang so o 1-32 (nguoc voi square_to_index).
+#     Chi dung $t0, $t1 va $v0."""
+# ===========================================================================
+index_to_square:
+    # n = (i // 8) * 4 + (i % 8) // 2 + 1
+    srl   $t0, $a0, 3
+    sll   $t0, $t0, 2
+    andi  $t1, $a0, 7
+    srl   $t1, $t1, 1
+    addu  $v0, $t0, $t1
+    addiu $v0, $v0, 1
+    # return n
+    jr    $ra
+
+# ===========================================================================
+# def print_move_list(src: int, count: int):
+#     """In danh sach nuoc di da danh so, vi du
+#          Cac nuoc di cua quan o 21:
+#            1) 21-17
+#     Dung '-' cho nuoc di thuong va 'x' cho nuoc an (ky hieu co dam chuan)."""
+# ===========================================================================
+print_move_list:
+    # luu $ra, $s1, $s2, $s3 len stack
+    addiu $sp, $sp, -16
+    sw    $ra, 12($sp)
+    sw    $s1, 8($sp)
+    sw    $s2, 4($sp)
+    sw    $s3, 0($sp)
+    move  $s1, $a0
+    move  $s2, $a1
+    move  $s3, $zero
+    # print("Cac nuoc di cua quan o", index_to_square(src), ":")
+    la    $a0, moves_header
+    li    $v0, 4
+    syscall
+    move  $a0, $s1
+    jal   index_to_square
+    move  $a0, $v0
+    li    $v0, 1
+    syscall
+    la    $a0, moves_header_end
+    li    $v0, 4
+    syscall
+    # for k in range(count):
+print_move_loop:
+    #   print(f"  {k + 1}) ", end="")
+    la    $a0, move_item_indent
+    li    $v0, 4
+    syscall
+    addiu $a0, $s3, 1
+    li    $v0, 1
+    syscall
+    la    $a0, move_item_separator
+    li    $v0, 4
+    syscall
+    #   print(index_to_square(src), end="")
+    move  $a0, $s1
+    jal   index_to_square
+    move  $a0, $v0
+    li    $v0, 1
+    syscall
+    #   print('-', end="")
+    li    $a0, 45                 # '-'
+    li    $v0, 11
+    syscall
+    #   print(index_to_square(dst))
+    la    $t0, move_list
+    addu  $t0, $t0, $s3
+    lbu   $a0, 0($t0)
+    jal   index_to_square
+    move  $a0, $v0
+    li    $v0, 1
+    syscall
+    la    $a0, newline
+    li    $v0, 4
+    syscall
+    addiu $s3, $s3, 1
+    bne   $s3, $s2, print_move_loop
+    # khoi phuc thanh ghi ; return
+    lw    $s3, 0($sp)
+    lw    $s2, 4($sp)
+    lw    $s1, 8($sp)
+    lw    $ra, 12($sp)
+    addiu $sp, $sp, 16
+    jr    $ra
 

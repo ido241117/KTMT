@@ -85,20 +85,99 @@ def test_initial_board(mars_jar: Path) -> None:
     assert "| r  1 |" in output and "| b 32 |" in output
 
 
+# Cách nhập một lượt: số ô của quân muốn đi, rồi số thứ tự nước đi trong danh
+# sách chương trình liệt kê (danh sách xếp theo số ô đích tăng dần).
+def turn(source: int, choice: int) -> str:
+    return f"{source}\n{choice}\n"
 
 
+# Các test bên dưới ghi số ô theo cách đánh số chuẩn (góc nhìn Đen). Chưa
+# xoay bàn cờ nên người chơi Đỏ cũng nhập đúng số ô chuẩn.
+def red(square: int) -> int:
+    return square
 
 
+# Commit này code gì: Kiểm tra ô xuất phát nằm trong 1-32, có quân và quân
+# thuộc về người đang lượt (Đen đi đầu tiên) hay không.
+# Input: 1 (quân Đỏ), 33 (ngoài khoảng 1-32), rồi quân 21 và nước 21->17.
+# Output mong đợi: Từ chối 1 và 33, sau đó chấp nhận 21 và hiện danh sách.
+def test_source_square_validation(mars_jar: Path) -> None:
+    output = run_mars("1\n33\n" + turn(21, 1), mars_jar)
+    assert output.count("Loi: o ") == 2
+    assert "Chon nuoc di (1-1)" in output
 
 
+# Commit này code gì: Chọn quân rồi chọn nước đi từ danh sách các nước hợp lệ
+# của quân đó (thay cho việc gõ ô đến).
+# Input: Quân 22 có hai nước 22-17 và 22-18; chọn lựa chọn 2.
+# Output mong đợi: Danh sách đúng hai nước theo thứ tự ô đích, nước 22-18
+# được áp dụng: hàng 5 có quân Đen ở ô 18, hàng 6 trống ô 22.
+def test_move_menu_lists_legal_moves(mars_jar: Path) -> None:
+    output = run_mars(turn(22, 2) + "0\n", mars_jar)
+    assert "Cac nuoc di cua quan o 22:\n  1) 22-17\n  2) 22-18\n" in output
+    assert "Chon nuoc di (1-2): " in output
+    board = printed_boards(output)[-1]
+    assert board[4] == ".b.."
+    assert board[5] == "b.bb"
 
 
+# Commit này code gì: Lựa chọn sai thì nhập lại cả ô xuất phát và nước đi.
+# Input: Quân 21 chỉ có một nước; nhập 5 (ngoài danh sách), rồi "x" (không
+# phải số), rồi chọn lại 21 và nước 1.
+# Output mong đợi: Hai lần báo lựa chọn sai, mỗi lần đều hỏi lại ô xuất phát
+# (lời nhắc lượt Đen hiện 3 lần). Nước 21->17 được áp dụng.
+def test_basic_move_validation_and_application(mars_jar: Path) -> None:
+    output = run_mars("21\n5\n21\nx\n" + turn(21, 1), mars_jar)
+    assert "Loi: lua chon 5 khong co trong danh sach." in output
+    assert "Hay nhap so thu tu tu 1 den 1." in output
+    assert output.count("Den luot Den.") == 3
+    board = printed_boards(output)[-1]
+    assert board[4] == "b..."
+    assert board[5] == ".bbb"
 
 
+# Chọn nhầm quân bị chặn không làm treo chương trình.
+# Input: Đen chọn 29 (bị chặn, không có nước đi), rồi chọn lại 21->17.
+# Output mong đợi: Báo quân không có nước đi và hỏi lại ô xuất phát; nước
+# 21->17 được áp dụng và quân ở 29 vẫn nằm yên.
+def test_blocked_piece_does_not_soft_lock(mars_jar: Path) -> None:
+    output = run_mars("29\n" + turn(21, 1) + "0\n", mars_jar)
+    assert output.count("Loi: o 29 bi chan") == 1
+    assert output.count("Den luot Den.") == 2
+    board = printed_boards(output)[-1]
+    assert board[4] == "b..."
+    assert board[5] == ".bbb"
+    assert board[7] == "bbbb"
 
 
+# Commit này code gì: Hoàn tất một nước của Đen rồi một nước của Đỏ, sau đó
+# quay lại lượt Đen; cho phép nhập 0 tại ô xuất phát để kết thúc ván.
+# Input: Đen đi 21->17, Đỏ đi 9->13 (lựa chọn 2 của quân Đỏ), Đen nhập 0.
+# Output mong đợi: Hiện lời nhắc lượt Đỏ sau nước Đen, lời nhắc lượt Đen sau
+# nước Đỏ và thông báo kết thúc ván chơi.
+def test_turns_alternate(mars_jar: Path) -> None:
+    output = run_mars(turn(21, 1) + turn(red(9), 1) + "0\n", mars_jar)
+    assert "Den luot Do." in output
+    assert "Den luot Den." in output
+    assert "Ket thuc van choi." in output
+    assert printed_boards(output)[-1][3] == "r..."
 
 
+# Commit này code gì: Đọc input bằng syscall 8 và tự chuyển sang số, để chữ
+# cái hoặc dòng trống không làm MARS dừng chương trình.
+# Input: "abc" và dòng trống ở ô xuất phát, " 21 " (có khoảng trắng), "x" ở
+# lựa chọn nước đi (bị bắt nhập lại từ ô xuất phát), rồi 21->17 và 0.
+# Output mong đợi: Báo đầu vào không phải số 2 lần, báo lựa chọn sai 1 lần,
+# nước 21->17 được áp dụng.
+def test_non_numeric_input_is_rejected(mars_jar: Path) -> None:
+    output = run_mars("abc\n\n 21 \nx\n" + turn(21, 1) + "0\n", mars_jar)
+    assert output.count("Hay nhap so o tu 1 den 32") == 2
+    assert output.count("Hay nhap so thu tu tu 1 den 1.") == 1
+    assert output.count("Den luot Den.") == 4
+    assert "Ket thuc van choi." in output
+    board = printed_boards(output)[-1]
+    assert board[4] == "b..."
+    assert board[5] == ".bbb"
 
 
 
@@ -151,6 +230,12 @@ def main() -> int:
 
     tests = (
         test_initial_board,
+        test_source_square_validation,
+        test_move_menu_lists_legal_moves,
+        test_basic_move_validation_and_application,
+        test_blocked_piece_does_not_soft_lock,
+        test_turns_alternate,
+        test_non_numeric_input_is_rejected,
     )
     try:
         for test in tests:
